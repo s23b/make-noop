@@ -1,4 +1,4 @@
-use make_noop::{make_noop, noop_returns};
+use make_noop::{make_noop, make_unit, noop_returns};
 
 #[make_noop]
 fn unit_fn() {
@@ -136,4 +136,26 @@ fn noop_returns_on_impl_block() {
     assert_eq!(s.first(), 3);
     assert_eq!(s.second(), 3);
     assert_eq!(s.third(), 42);
+}
+
+#[make_unit]
+#[derive(Debug, Clone, PartialEq)]
+struct NamedFields {
+    verbose: bool,
+    retries: u32,
+}
+
+#[make_unit]
+pub struct TupleFields(i32, String);
+
+#[make_unit]
+struct AlreadyUnit;
+
+#[test]
+fn make_unit_strips_fields() {
+    // All three are now unit structs constructed with no fields, and the
+    // preserved `#[derive]` still applies.
+    assert_eq!(NamedFields, NamedFields);
+    let _ = TupleFields;
+    let _ = AlreadyUnit;
 }

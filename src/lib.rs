@@ -1,13 +1,14 @@
-//! A procedural macro that turns functions, methods, or every method in an
-//! `impl` block into no-ops.
+//! Procedural macros that turn functions, methods, or every method in an
+//! `impl` block into no-ops, and that strip a struct down to a unit struct.
 //!
 //! When applied, each function's body is replaced with one that does nothing.
 //! Functions returning a value return `Default::default()`. To return a custom
 //! expression instead, tag the individual function or method — or an entire
-//! `impl` block — with [`macro@noop_returns`].
+//! `impl` block — with [`macro@noop_returns`]. [`macro@make_unit`] discards a
+//! struct's fields, leaving a unit struct.
 //!
 //! ```ignore
-//! use make_noop::{make_noop, noop_returns};
+//! use make_noop::{make_noop, make_unit, noop_returns};
 //!
 //! #[make_noop]
 //! fn launch_missiles() {
@@ -18,6 +19,12 @@
 //! #[noop_returns(42)]
 //! fn answer() -> u32 {
 //!     unreachable!()
+//! }
+//!
+//! // Becomes `struct Config;`.
+//! #[make_unit]
+//! struct Config {
+//!     verbose: bool,
 //! }
 //!
 //! struct Service;
@@ -40,7 +47,7 @@
 use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::quote;
-use syn::{Attribute, Block, Expr, ImplItem, Item, parse_macro_input, parse_quote};
+use syn::{Attribute, Block, Expr, Fields, ImplItem, Item, parse_macro_input, parse_quote};
 
 /// Replaces the body of the tagged function(s) with a no-op.
 ///
@@ -71,7 +78,7 @@ pub fn make_noop(attr: TokenStream, item: TokenStream) -> TokenStream {
         // A free function, or a single method tagged directly inside an impl
         // block (methods with a `self` receiver parse as `Item::Fn`).
         Item::Fn(mut func) => {
-            *func.block = noop_block(&func.block, &func.sig.output, None);
+            *func.block = noop_block(&func.sig.output, None);
             Ok(quote! { #func })
         }
         // An entire impl block: make every method a no-op, honoring any
@@ -80,8 +87,7 @@ pub fn make_noop(attr: TokenStream, item: TokenStream) -> TokenStream {
             for impl_item in &mut item_impl.items {
                 if let ImplItem::Fn(method) = impl_item {
                     let override_expr = take_noop_returns(&mut method.attrs)?;
-                    method.block =
-                        noop_block(&method.block, &method.sig.output, override_expr.as_ref());
+                    method.block = noop_block(&method.sig.output, override_expr.as_ref());
                 }
             }
             Ok(quote! { #item_impl })
@@ -119,7 +125,7 @@ pub fn noop_returns(attr: TokenStream, item: TokenStream) -> TokenStream {
 
     match input {
         Item::Fn(mut func) => {
-            *func.block = noop_block(&func.block, &func.sig.output, Some(&return_expr));
+            *func.block = noop_block(&func.sig.output, Some(&return_expr));
             quote! { #func }.into()
         }
         // An entire impl block: every method returns `return_expr`, unless it
@@ -130,7 +136,7 @@ pub fn noop_returns(attr: TokenStream, item: TokenStream) -> TokenStream {
                     if let ImplItem::Fn(method) = impl_item {
                         let override_expr = take_noop_returns(&mut method.attrs)?;
                         let expr = override_expr.as_ref().unwrap_or(&return_expr);
-                        method.block = noop_block(&method.block, &method.sig.output, Some(expr));
+                        method.block = noop_block(&method.sig.output, Some(expr));
                     }
                 }
                 Ok(quote! { #item_impl })
@@ -151,6 +157,47 @@ pub fn noop_returns(attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 }
 
+/// Strips a struct's fields, turning it into a unit struct.
+///
+/// Applied to a `struct` with named fields (`struct Foo { .. }`) or a tuple
+/// struct (`struct Foo(..)`), it discards every field, leaving `struct Foo;`.
+/// Attributes, visibility, and generics are preserved; an already-unit struct
+/// is left unchanged.
+///
+/// Applying it to anything other than a struct is an error.
+///
+/// ```ignore
+/// use make_noop::make_unit;
+///
+/// #[make_unit]
+/// struct Config {
+///     verbose: bool,
+///     retries: u32,
+/// }
+/// // Expands to `struct Config;`
+/// ```
+#[proc_macro_attribute]
+pub fn make_unit(attr: TokenStream, item: TokenStream) -> TokenStream {
+    if !attr.is_empty() {
+        return syn::Error::new(Span::call_site(), "`make_unit` takes no arguments")
+            .to_compile_error()
+            .into();
+    }
+
+    let input = parse_macro_input!(item as Item);
+
+    match input {
+        Item::Struct(mut item_struct) => {
+            item_struct.fields = Fields::Unit;
+            item_struct.semi_token = Some(Default::default());
+            quote! { #item_struct }.into()
+        }
+        other => syn::Error::new_spanned(&other, "`make_unit` can only be applied to a struct")
+            .to_compile_error()
+            .into(),
+    }
+}
+
 /// Removes a `#[noop_returns(EXPR)]` attribute from `attrs`, if present, and
 /// returns the parsed expression. Errors if the attribute is malformed.
 fn take_noop_returns(attrs: &mut Vec<Attribute>) -> syn::Result<Option<Expr>> {
@@ -161,25 +208,19 @@ fn take_noop_returns(attrs: &mut Vec<Attribute>) -> syn::Result<Option<Expr>> {
         .transpose()
 }
 
-/// Builds the replacement body.
+/// Builds the replacement body. The original body is discarded.
 ///
-/// The original `block` is preserved inside a dead `if false { .. }` branch so
-/// that anything it references — imports, parameters, other items — still
-/// counts as used and produces no `unused` warnings. It is never executed.
-///
-/// A function with no return value (no `->`) becomes `{ if false <block> }`,
-/// which evaluates to `()` — a void function must not return a value, even if a
-/// `return_expr` was requested. Otherwise the live `else` branch yields the
-/// result: `{ EXPR }` when a `return_expr` is given, else `{ Default::default()
-/// }` (so the return type must implement [`Default`]).
-fn noop_block(block: &Block, output: &syn::ReturnType, return_expr: Option<&Expr>) -> Block {
+/// A function with no return value (no `->`) becomes an empty `{}` — a void
+/// function must not return a value, even if a `return_expr` was requested.
+/// Otherwise the body yields the result: `{ EXPR }` when a `return_expr` is
+/// given, else `{ Default::default() }` (so the return type must implement
+/// [`Default`]).
+fn noop_block(output: &syn::ReturnType, return_expr: Option<&Expr>) -> Block {
     match output {
-        syn::ReturnType::Default => parse_quote!({ if false #block }),
+        syn::ReturnType::Default => parse_quote!({}),
         syn::ReturnType::Type(..) => match return_expr {
-            Some(expr) => parse_quote!({ if false #block else { #expr } }),
-            None => {
-                parse_quote!({ if false #block else { ::core::default::Default::default() } })
-            }
+            Some(expr) => parse_quote!({ #expr }),
+            None => parse_quote!({ ::core::default::Default::default() }),
         },
     }
 }

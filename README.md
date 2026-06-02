@@ -6,20 +6,26 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/make-noop.svg)](#license)
 
 Attribute macros that replace function, method, and `impl`-block bodies with
-no-ops — handy for stubbing out dangerous, slow, or not-yet-implemented code in
-tests, feature-gated builds, and prototypes.
+no-ops, and strip a struct down to a unit struct — handy for stubbing out
+dangerous, slow, or not-yet-implemented code in tests, feature-gated builds, and
+prototypes.
 
 ```rust
-use make_noop::{make_noop, noop_returns};
+use make_noop::{make_noop, make_unit, noop_returns};
 
 #[make_noop]
 fn launch_missiles() {
-    panic!("not today"); // never runs
+    panic!("not today"); // body is discarded
 }
 
 #[noop_returns(42)]
 fn answer() -> u32 {
-    unreachable!() // never runs; the function returns 42
+    unreachable!() // body is discarded; the function returns 42
+}
+
+#[make_unit]
+struct Config {
+    verbose: bool, // fields are discarded; becomes `struct Config;`
 }
 ```
 
@@ -32,10 +38,10 @@ fn answer() -> u32 {
 - `#[noop_returns(EXPR)]` works standalone on a function/method, **or** on a
   whole `impl` block — where it sets a shared return value for every method,
   except those carrying their own `#[noop_returns(OTHER)]`.
+- `#[make_unit]` strips a struct's fields, leaving a unit struct.
 - Functions with no return value get an empty body and never return a value.
-- No spurious `unused` warnings: the original body is preserved in a dead
-  `if false { … }` branch so its imports and parameters still count as used —
-  while the compiler folds that branch away, so it never reaches the binary.
+- The original body is discarded — it is not type-checked or executed. Imports
+  or items referenced *only* from a no-op'd body may therefore become unused.
 
 ## Installation
 
@@ -110,13 +116,31 @@ impl Codes {
 }
 ```
 
+### Unit structs
+
+`#[make_unit]` discards a struct's fields, leaving a unit struct. It works on
+structs with named fields and on tuple structs; attributes, visibility, and
+generics are preserved:
+
+```rust
+use make_noop::make_unit;
+
+#[make_unit]
+#[derive(Debug, Default)]
+pub struct Config {
+    verbose: bool,
+    retries: u32,
+}
+// Expands to `pub struct Config;` (still `#[derive(Debug, Default)]`)
+```
+
 ## Notes
 
 - A function that returns a value must have a return type implementing
   [`Default`] unless you supply `#[noop_returns(EXPR)]`.
-- The original body is type-checked and borrow-checked (that is what keeps its
-  imports and parameters "used"), but it is never executed and is eliminated by
-  the compiler — it does not appear in release **or** debug binaries.
+- The original body is discarded outright: it is neither type-checked nor
+  executed. Anything referenced *only* from inside a no-op'd body (for example an
+  import) may consequently be reported as unused.
 
 ## Minimum supported Rust version
 
