@@ -18,11 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a free function or method, and on an entire `impl` block — where `EXPR` is the
   shared return value for every method, overridable per method with another
   `#[noop_returns(OTHER)]`.
+- `#[make_unit]` attribute macro that strips a struct's fields, turning it into a
+  unit struct. Works on named-field and tuple structs; attributes, visibility,
+  and generics are preserved.
 - Functions with no return value are given an empty body and never return a value.
-- The original body is preserved inside a dead `if false { … }` branch so that
-  imports and parameters it references are not reported as unused, while the
-  branch is folded away by the compiler and never reaches the binary. Warnings
-  that would exist without the annotation are left intact.
+- The original body is discarded: the replacement body does not type-check or
+  execute it. Anything referenced only from inside a no-op'd body may therefore
+  be reported as unused.
 
 [Unreleased]: https://github.com/s23b/make-noop/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/s23b/make-noop/releases/tag/v0.1.0
