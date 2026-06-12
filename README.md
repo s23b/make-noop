@@ -6,28 +6,37 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/crates/l/make-noop.svg)](#license)
 
 Attribute macros that replace function, method, and `impl`-block bodies with
-no-ops, and strip a struct down to a unit struct — handy for stubbing out
-dangerous, slow, or not-yet-implemented code in tests, feature-gated builds, and
-prototypes.
+no-ops, and strip a struct down to a unit struct.
+
+The point is to toggle that no-op'ing on a compile-time condition. Pair any of
+these macros with [`cfg_attr`] so that a feature flag (or any `cfg`) decides
+whether the real implementation is compiled or quietly replaced with a stub —
+no `#[cfg]` blocks duplicating each item, and no runtime branch.
 
 ```rust
 use make_noop::{make_noop, make_unit, noop_returns};
 
-#[make_noop]
-fn launch_missiles() {
-    panic!("not today"); // body is discarded
+// With the `dry-run` feature on, this becomes a no-op; otherwise it runs for real.
+#[cfg_attr(feature = "dry-run", make_noop)]
+fn launch_missiles(hardware: &Hardware) {
+    hardware.arm();
+    hardware.fire();
 }
 
-#[noop_returns(42)]
-fn answer() -> u32 {
-    unreachable!() // body is discarded; the function returns 42
+// In `dry-run`, report success without touching the network.
+#[cfg_attr(feature = "dry-run", noop_returns(Ok(())))]
+fn upload(client: &Client, blob: &[u8]) -> Result<(), Error> {
+    client.put(blob)
 }
 
-#[make_unit]
-struct Config {
-    verbose: bool, // fields are discarded; becomes `struct Config;`
+// In `dry-run`, collapse the telemetry buffer to a zero-sized unit struct.
+#[cfg_attr(feature = "dry-run", make_unit)]
+struct Telemetry {
+    events: Vec<Event>,
 }
 ```
+
+[`cfg_attr`]: https://doc.rust-lang.org/reference/conditional-compilation.html#the-cfg_attr-attribute
 
 ## Highlights
 

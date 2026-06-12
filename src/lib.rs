@@ -1,48 +1,40 @@
 //! Procedural macros that turn functions, methods, or every method in an
 //! `impl` block into no-ops, and that strip a struct down to a unit struct.
 //!
-//! When applied, each function's body is replaced with one that does nothing.
-//! Functions returning a value return `Default::default()`. To return a custom
-//! expression instead, tag the individual function or method — or an entire
-//! `impl` block — with [`macro@noop_returns`]. [`macro@make_unit`] discards a
-//! struct's fields, leaving a unit struct.
+//! The intended use is to toggle the no-op'ing on a compile-time condition:
+//! pair any of these macros with [`cfg_attr`] so a feature flag (or any `cfg`)
+//! decides whether the real implementation is compiled or quietly replaced with
+//! a stub — without `#[cfg]` blocks duplicating each item or a runtime branch.
+//!
+//! [`cfg_attr`]: https://doc.rust-lang.org/reference/conditional-compilation.html#the-cfg_attr-attribute
 //!
 //! ```ignore
 //! use make_noop::{make_noop, make_unit, noop_returns};
 //!
-//! #[make_noop]
-//! fn launch_missiles() {
-//!     panic!("not today");
+//! // No-op under the `dry-run` feature; the real body otherwise.
+//! #[cfg_attr(feature = "dry-run", make_noop)]
+//! fn launch_missiles(hardware: &Hardware) {
+//!     hardware.arm();
+//!     hardware.fire();
 //! }
 //!
-//! // Return a custom value instead of `Default::default()`.
-//! #[noop_returns(42)]
-//! fn answer() -> u32 {
-//!     unreachable!()
+//! // Report success without touching the network under `dry-run`.
+//! #[cfg_attr(feature = "dry-run", noop_returns(Ok(())))]
+//! fn upload(client: &Client, blob: &[u8]) -> Result<(), Error> {
+//!     client.put(blob)
 //! }
 //!
-//! // Becomes `struct Config;`.
-//! #[make_unit]
-//! struct Config {
-//!     verbose: bool,
-//! }
-//!
-//! struct Service;
-//!
-//! #[make_noop]
-//! impl Service {
-//!     // Returns `Default::default()`.
-//!     fn code(&self) -> i32 {
-//!         unreachable!()
-//!     }
-//!
-//!     // Overrides with a custom return expression.
-//!     #[noop_returns(String::from("hi"))]
-//!     fn greeting(&self) -> String {
-//!         unreachable!()
-//!     }
+//! // Collapse to `struct Telemetry;` under `dry-run`.
+//! #[cfg_attr(feature = "dry-run", make_unit)]
+//! struct Telemetry {
+//!     events: Vec<Event>,
 //! }
 //! ```
+//!
+//! Each function's body is replaced with one that does nothing; functions
+//! returning a value return `Default::default()` unless tagged with
+//! [`macro@noop_returns`]. The macros also apply unconditionally (without
+//! `cfg_attr`) for stubbing in tests and prototypes.
 
 use proc_macro::TokenStream;
 use proc_macro2::Span;
