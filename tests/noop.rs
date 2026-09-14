@@ -159,3 +159,72 @@ fn make_unit_strips_fields() {
     let _ = TupleFields;
     let _ = AlreadyUnit;
 }
+
+#[noop_returns(_called.set(true))]
+fn unit_override(_called: &std::cell::Cell<bool>) {
+    unreachable!()
+}
+
+struct UnitOverrides;
+
+impl UnitOverrides {
+    #[noop_returns(_called.set(true))]
+    fn standalone(&self, _called: &std::cell::Cell<bool>) {
+        unreachable!()
+    }
+}
+
+#[make_noop]
+impl UnitOverrides {
+    #[noop_returns(_called.set(true))]
+    fn in_make_noop(&self, _called: &std::cell::Cell<bool>) {
+        unreachable!()
+    }
+}
+
+#[noop_returns(42)]
+impl UnitOverrides {
+    fn inherited(&self) {
+        unreachable!()
+    }
+
+    #[noop_returns(_called.set(true))]
+    fn overridden(&self, _called: &std::cell::Cell<bool>) {
+        unreachable!()
+    }
+}
+
+#[cfg_attr(all(), noop_returns(42))]
+impl UnitOverrides {
+    #[cfg_attr(all(), noop_returns(_called.set(true)))]
+    fn conditional(&self, _called: &std::cell::Cell<bool>) {
+        unreachable!()
+    }
+}
+
+#[test]
+fn noop_returns_executes_unit_function_override() {
+    let called = std::cell::Cell::new(false);
+    unit_override(&called);
+    assert!(called.get());
+}
+
+#[test]
+fn noop_returns_executes_unit_method_overrides() {
+    let methods = [
+        UnitOverrides::standalone,
+        UnitOverrides::in_make_noop,
+        UnitOverrides::overridden,
+        UnitOverrides::conditional,
+    ];
+    for method in methods {
+        let called = std::cell::Cell::new(false);
+        method(&UnitOverrides, &called);
+        assert!(called.get());
+    }
+}
+
+#[test]
+fn noop_returns_skips_impl_fallback_for_implicit_unit() {
+    UnitOverrides.inherited();
+}

@@ -100,10 +100,13 @@ pub fn make_noop(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// Makes the tagged function/method a no-op that returns the given expression.
 ///
 /// `#[noop_returns(EXPR)]` replaces the function or method body with `{ EXPR }`.
+/// An explicit override also runs for functions with an implicit `()` return
+/// type; the expression must match the function's return type.
 /// It can be applied to:
 /// - a free function or a single method, whose body becomes `{ EXPR }`, or
-/// - an entire `impl` block, where every method returns `EXPR`, except for
-///   methods carrying their own `#[noop_returns(OTHER)]`, which return `OTHER`.
+/// - an entire `impl` block, where methods with explicit return types return
+///   `EXPR`. Methods without a return type become empty, unless they carry their
+///   own `#[noop_returns(OTHER)]` override.
 ///
 /// Applying it to anything else is an error.
 ///
@@ -120,15 +123,18 @@ pub fn noop_returns(attr: TokenStream, item: TokenStream) -> TokenStream {
             *func.block = noop_block(&func.sig.output, Some(&return_expr));
             quote! { #func }.into()
         }
-        // An entire impl block: every method returns `return_expr`, unless it
-        // carries its own `#[noop_returns(EXPR)]`, which takes precedence.
+        // The impl-wide fallback only applies to explicit return types, so
+        // value-returning and void methods can share the same impl block.
         Item::Impl(mut item_impl) => {
             let result: syn::Result<proc_macro2::TokenStream> = (|| {
                 for impl_item in &mut item_impl.items {
                     if let ImplItem::Fn(method) = impl_item {
                         let override_expr = take_noop_returns(&mut method.attrs)?;
-                        let expr = override_expr.as_ref().unwrap_or(&return_expr);
-                        method.block = noop_block(&method.sig.output, Some(expr));
+                        let expr = override_expr.as_ref().or_else(|| {
+                            matches!(method.sig.output, syn::ReturnType::Type(..))
+                                .then_some(&return_expr)
+                        });
+                        method.block = noop_block(&method.sig.output, expr);
                     }
                 }
                 Ok(quote! { #item_impl })
@@ -202,17 +208,15 @@ fn take_noop_returns(attrs: &mut Vec<Attribute>) -> syn::Result<Option<Expr>> {
 
 /// Builds the replacement body. The original body is discarded.
 ///
-/// A function with no return value (no `->`) becomes an empty `{}` — a void
-/// function must not return a value, even if a `return_expr` was requested.
-/// Otherwise the body yields the result: `{ EXPR }` when a `return_expr` is
-/// given, else `{ Default::default() }` (so the return type must implement
-/// [`Default`]).
+/// A supplied expression becomes the body regardless of the return type.
+/// Without one, an implicit unit return becomes `{}` and an explicit return
+/// type yields `Default::default()`.
 fn noop_block(output: &syn::ReturnType, return_expr: Option<&Expr>) -> Block {
+    if let Some(expr) = return_expr {
+        return parse_quote!({ #expr });
+    }
     match output {
         syn::ReturnType::Default => parse_quote!({}),
-        syn::ReturnType::Type(..) => match return_expr {
-            Some(expr) => parse_quote!({ #expr }),
-            None => parse_quote!({ ::core::default::Default::default() }),
-        },
+        syn::ReturnType::Type(..) => parse_quote!({ ::core::default::Default::default() }),
     }
 }

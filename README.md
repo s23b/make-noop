@@ -48,7 +48,8 @@ struct Telemetry {
   whole `impl` block — where it sets a shared return value for every method,
   except those carrying their own `#[noop_returns(OTHER)]`.
 - `#[make_unit]` strips a struct's fields, leaving a unit struct.
-- Functions with no return value get an empty body and never return a value.
+- Functions without an explicit return type get an empty body unless they have
+  their own `#[noop_returns(EXPR)]`. That expression runs and must return `()`.
 - The original body is discarded — it is not type-checked or executed. Imports
   or items referenced *only* from a no-op'd body may therefore become unused.
 
@@ -79,6 +80,11 @@ fn returns_default() -> Vec<u8> {
 fn greeting() -> String {
     unreachable!() // returns "hi"
 }
+
+#[noop_returns(called.set(true))]
+fn notify(called: &std::cell::Cell<bool>) {
+    unreachable!() // runs the override even without an explicit return type
+}
 ```
 
 ### Impl blocks
@@ -105,7 +111,9 @@ impl Service {
 ```
 
 `#[noop_returns(EXPR)]` can also be applied to the `impl` block itself to set a
-shared default for all methods, still overridable per method:
+shared default for methods with explicit return types, still overridable per
+method. Methods without an explicit return type stay empty unless they have
+their own override:
 
 ```rust
 use make_noop::noop_returns;

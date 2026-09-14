@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Execute explicit `#[noop_returns(EXPR)]` overrides on functions and methods
+  without an explicit return type, including overrides inside annotated impl
+  blocks. Impl-wide defaults still leave those methods empty.
+
 ## [0.1.0] - 2026-06-12
 
 ### Added
