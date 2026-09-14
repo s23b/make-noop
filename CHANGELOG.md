@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-09-14
+
 ### Fixed
 
 - Execute explicit `#[noop_returns(EXPR)]` overrides on functions and methods
@@ -32,5 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   execute it. Anything referenced only from inside a no-op'd body may therefore
   be reported as unused.
 
-[Unreleased]: https://github.com/s23b/make-noop/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/s23b/make-noop/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/s23b/make-noop/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/s23b/make-noop/releases/tag/v0.1.0
